@@ -1,0 +1,21 @@
+# Model Architecture Configuration
+
+cnn_model:
+  name: "ResNet50"
+  layers: [64, 64, 128, 128, 256, 256, 256, 512, 512, 512]
+  dropout: 0.5
+  activation: "relu"
+
+transformer_model:
+  patch_size: 16
+  embed_dim: 768
+  num_heads: 12
+  num_layers: 12
+  mlp_ratio: 4.0
+  dropout: 0.1
+
+detector:
+  model: "yolov8n"
+  conf_threshold: 0.5
+  iou_threshold: 0.45
+  device: "cuda"

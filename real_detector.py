@@ -1,0 +1,131 @@
+﻿import cv2
+import numpy as np
+from ultralytics import YOLO
+import random
+
+class RealVehicleDetector:
+    def __init__(self):
+        print('Loading YOLO model...')
+        # Use medium model for better detection
+        self.model = YOLO('yolov8m.pt')
+        print('✅ YOLOv8m loaded (better for bikes)')
+        
+        self.class_colors = {
+            'Car': (255, 0, 0),
+            'Bus': (0, 255, 0),
+            'Truck': (0, 0, 255),
+            'Van': (255, 255, 0),
+            'Motorcycle': (255, 0, 255),
+            'Bicycle': (0, 128, 0),
+            'Person': (255, 165, 0),
+            'Bird': (0, 206, 209),
+            'Cat': (255, 20, 147),
+            'Dog': (139, 69, 19),
+            'Boat': (255, 128, 255),
+            'Ship': (255, 255, 128),
+            'Airplane': (192, 0, 192),
+            'Helicopter': (0, 192, 192),
+            'Train': (0, 128, 128),
+        }
+        
+        self.class_map = {
+            0: 'Person', 1: 'Bicycle', 2: 'Car', 3: 'Motorcycle', 
+            4: 'Airplane', 5: 'Bus', 6: 'Train', 7: 'Truck',
+            8: 'Boat', 14: 'Bird', 15: 'Cat', 16: 'Dog'
+        }
+        
+        self.vehicle_classes = ['Car', 'Bus', 'Truck', 'Van', 'Motorcycle', 'Bicycle', 
+                               'Train', 'Boat', 'Ship', 'Airplane', 'Helicopter']
+    
+    def detect(self, image):
+        try:
+            # Lower confidence to catch small objects
+            results = self.model(image, conf=0.15, verbose=False)
+            all_detections = []
+            
+            for result in results:
+                boxes = result.boxes
+                if boxes is not None:
+                    for box in boxes:
+                        x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
+                        conf = float(box.conf[0].cpu().numpy())
+                        cls = int(box.cls[0].cpu().numpy())
+                        
+                        class_name = self.class_map.get(cls, None)
+                        if class_name:
+                            color = self.class_colors.get(class_name, (128, 128, 128))
+                            
+                            all_detections.append({
+                                'bbox': [int(x1), int(y1), int(x2), int(y2)],
+                                'class_name': class_name,
+                                'confidence': conf,
+                                'color': color
+                            })
+            
+            # SMART FILTER: Remove ONLY People that are ON Bicycles/Motorcycles
+            filtered = []
+            vehicle_boxes = []
+            
+            for det in all_detections:
+                if det['class_name'] in self.vehicle_classes:
+                    vehicle_boxes.append(det)
+                    filtered.append(det)
+            
+            for det in all_detections:
+                if det['class_name'] == 'Person':
+                    is_on_vehicle = False
+                    px1, py1, px2, py2 = det['bbox']
+                    person_area = (px2 - px1) * (py2 - py1)
+                    
+                    for vehicle in vehicle_boxes:
+                        if vehicle['class_name'] not in ['Bicycle', 'Motorcycle']:
+                            continue
+                            
+                        vx1, vy1, vx2, vy2 = vehicle['bbox']
+                        overlap_x = max(0, min(px2, vx2) - max(px1, vx1))
+                        overlap_y = max(0, min(py2, vy2) - max(py1, vy1))
+                        overlap_area = overlap_x * overlap_y
+                        
+                        if person_area > 0 and overlap_area / person_area > 0.01:
+                            is_on_vehicle = True
+                            break
+                    
+                    if not is_on_vehicle:
+                        filtered.append(det)
+            
+            return filtered
+            
+        except Exception as e:
+            print(f'Detection error: {e}')
+            return []
+    
+    def predict(self, image):
+        detections = self.detect(image)
+        if not detections:
+            return {'predictions': [], 'vehicle_type': 'unknown', 'top_class': None}
+        
+        vehicle_detections = [d for d in detections if d['class_name'] in self.vehicle_classes]
+        predictions = []
+        for i, det in enumerate(vehicle_detections[:5]):
+            predictions.append({
+                'class_id': i,
+                'class_name': det['class_name'],
+                'confidence': det['confidence'],
+                'rank': i + 1
+            })
+        
+        top = vehicle_detections[0] if vehicle_detections else detections[0]
+        return {
+            'predictions': predictions,
+            'vehicle_type': 'unknown',
+            'top_class': {
+                'class_id': 0,
+                'class_name': top['class_name'],
+                'confidence': top['confidence'],
+                'rank': 1
+            }
+        }
+
+detector = RealVehicleDetector()
+print('✅ Real detector loaded with YOLOv8m + conf=0.15')
+print('📊 Better detection for bicycles and motorcycles')
