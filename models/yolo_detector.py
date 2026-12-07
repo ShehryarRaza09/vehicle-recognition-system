@@ -21,11 +21,11 @@ class VehicleDetector:
         self.confidence = confidence
         self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
         
-        # Vehicle classes in COCO that we care about
+        # Vehicle classes in COCO (the dataset YOLOv8 is trained on).
+        # Note: COCO has no helicopter/ship/yacht classes.
         self.vehicle_classes = {
-            2: 'Car', 3: 'Motorcycle', 5: 'Bus', 7: 'Truck',
-            16: 'Bicycle', 18: 'Train', 19: 'Boat', 20: 'Helicopter',
-            21: 'Airplane', 22: 'Yacht', 23: 'Ship', 24: 'Bicycle'
+            1: 'Bicycle', 2: 'Car', 3: 'Motorcycle', 4: 'Airplane',
+            5: 'Bus', 6: 'Train', 7: 'Truck', 8: 'Boat'
         }
     
     def detect(self, image: np.ndarray):
@@ -38,7 +38,7 @@ class VehicleDetector:
         Returns:
             List of detections with bbox, class_id, confidence
         """
-        results = self.model(image, conf=self.confidence)
+        results = self.model(image, conf=self.confidence, verbose=False)
         
         detections = []
         for result in results:
@@ -125,20 +125,20 @@ class MultiScaleDetector:
         if not detections:
             return []
         
-        # Convert to format for NMS
-        boxes = np.array([d['bbox'] for d in detections])
-        scores = np.array([d['confidence'] for d in detections])
+        # cv2.dnn.NMSBoxes expects [x, y, width, height], not [x1, y1, x2, y2]
+        boxes = [[x1, y1, x2 - x1, y2 - y1] for x1, y1, x2, y2 in (d['bbox'] for d in detections)]
+        scores = [d['confidence'] for d in detections]
         
         # NMS
         indices = cv2.dnn.NMSBoxes(
-            boxes.tolist(),
-            scores.tolist(),
+            boxes,
+            scores,
             self.detector.confidence,
             0.4
         )
         
         if len(indices) > 0:
-            indices = indices.flatten()
+            indices = np.array(indices).flatten()
             return [detections[i] for i in indices]
         
         return []

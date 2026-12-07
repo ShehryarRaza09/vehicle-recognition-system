@@ -6,7 +6,6 @@ sys.path.append(str(Path(__file__).parent.parent))
 from .predictor import Predictor
 from utils.video_processor import VideoProcessor
 from utils.visualization import Visualizer
-from data.dataset import VehicleDataset
 
 class VideoPredictor:
     def __init__(self, model, detector=None, device='cpu', confidence_threshold=0.5):

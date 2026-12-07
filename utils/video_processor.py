@@ -13,7 +13,7 @@ class VideoProcessor:
             raise ValueError(f"Could not open video: {video_path}")
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        fps = int(cap.get(cv2.CAP_PROP_FPS))
+        fps = cap.get(cv2.CAP_PROP_FPS) or self.fps  # some files report 0 FPS
         writer = None
         if output_path:
             fourcc = cv2.VideoWriter_fourcc(*'mp4v')
