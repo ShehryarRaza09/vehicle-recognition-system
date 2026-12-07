@@ -53,3 +53,5 @@ weights/
 # Logs
 *.log
 logs/
+# Local virtual environment
+vehicle_env/

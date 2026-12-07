@@ -1,5 +1,6 @@
 ﻿from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
 import numpy as np
@@ -37,7 +38,7 @@ async def predict_image(file: UploadFile = File(...)):
         image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if image is None:
             return JSONResponse({"error": "Could not decode image"}, status_code=400)
-        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        # YOLO (ultralytics) expects BGR numpy arrays - exactly what cv2.imdecode returns
         result = detector.predict(image)
         return JSONResponse(result)
     except Exception as e:
@@ -51,7 +52,10 @@ async def predict_video(file: UploadFile = File(...)):
             input_path = tmp.name
         
         cap = cv2.VideoCapture(input_path)
-        fps = int(cap.get(cv2.CAP_PROP_FPS))
+        if not cap.isOpened():
+            os.remove(input_path)
+            return JSONResponse({"error": "Could not open video"}, status_code=400)
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30  # some files report 0 FPS
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         
@@ -66,17 +70,8 @@ async def predict_video(file: UploadFile = File(...)):
             if not ret:
                 break
             
-            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            detections = detector.detect(rgb_frame)
-            
-            for det in detections:
-                x1, y1, x2, y2 = det['bbox']
-                color = det['color']
-                
-                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
-                
-                label = f"{det['class_name']} {det['confidence']:.2%}"
-                cv2.putText(frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+            detections = detector.detect(frame)  # BGR, as YOLO expects
+            detector.draw(frame, detections)
             
             cv2.putText(frame, f"Frame: {frame_count}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
             cv2.putText(frame, f"Detections: {len(detections)}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
@@ -89,8 +84,11 @@ async def predict_video(file: UploadFile = File(...)):
         
         cap.release()
         out.release()
+        os.remove(input_path)
         
-        return FileResponse(output_path, media_type='video/mp4', filename='processed_video.mp4')
+        # Delete the processed file once it has been sent
+        return FileResponse(output_path, media_type='video/mp4', filename='processed_video.mp4',
+                            background=BackgroundTask(os.remove, output_path))
         
     except Exception as e:
         print(f"Error: {e}")

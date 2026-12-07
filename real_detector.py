@@ -3,11 +3,18 @@ import numpy as np
 from ultralytics import YOLO
 import random
 
+# A person counts as "riding" a bicycle/motorcycle when at least this fraction
+# of their box overlaps it. (A very low value would also hide pedestrians who
+# merely walk past a parked bike.)
+RIDER_OVERLAP_RATIO = 0.3
+
+
 class RealVehicleDetector:
-    def __init__(self):
+    def __init__(self, model_path='yolov8m.pt', confidence=0.15):
         print('Loading YOLO model...')
         # Use medium model for better detection
-        self.model = YOLO('yolov8m.pt')
+        self.model = YOLO(model_path)
+        self.confidence = confidence
         print('✅ YOLOv8m loaded (better for bikes)')
         
         self.class_colors = {
@@ -39,8 +46,9 @@ class RealVehicleDetector:
     
     def detect(self, image):
         try:
-            # Lower confidence to catch small objects
-            results = self.model(image, conf=0.15, verbose=False)
+            # Lower confidence to catch small objects.
+            # Ultralytics expects numpy images in BGR order (as read by OpenCV).
+            results = self.model(image, conf=self.confidence, verbose=False)
             all_detections = []
             
             for result in results:
@@ -57,6 +65,7 @@ class RealVehicleDetector:
                             
                             all_detections.append({
                                 'bbox': [int(x1), int(y1), int(x2), int(y2)],
+                                'class_id': cls,
                                 'class_name': class_name,
                                 'confidence': conf,
                                 'color': color
@@ -86,13 +95,14 @@ class RealVehicleDetector:
                         overlap_y = max(0, min(py2, vy2) - max(py1, vy1))
                         overlap_area = overlap_x * overlap_y
                         
-                        if person_area > 0 and overlap_area / person_area > 0.01:
+                        if person_area > 0 and overlap_area / person_area >= RIDER_OVERLAP_RATIO:
                             is_on_vehicle = True
                             break
                     
                     if not is_on_vehicle:
                         filtered.append(det)
             
+            filtered.sort(key=lambda d: d['confidence'], reverse=True)
             return filtered
             
         except Exception as e:
@@ -104,28 +114,41 @@ class RealVehicleDetector:
         if not detections:
             return {'predictions': [], 'vehicle_type': 'unknown', 'top_class': None}
         
+        # detections are sorted by confidence (highest first)
         vehicle_detections = [d for d in detections if d['class_name'] in self.vehicle_classes]
         predictions = []
         for i, det in enumerate(vehicle_detections[:5]):
             predictions.append({
-                'class_id': i,
+                'class_id': det['class_id'],   # COCO class id
                 'class_name': det['class_name'],
                 'confidence': det['confidence'],
+                'bbox': det['bbox'],
                 'rank': i + 1
             })
         
-        top = vehicle_detections[0] if vehicle_detections else detections[0]
         return {
             'predictions': predictions,
-            'vehicle_type': 'unknown',
-            'top_class': {
-                'class_id': 0,
-                'class_name': top['class_name'],
-                'confidence': top['confidence'],
-                'rank': 1
-            }
+            'vehicle_type': self.vehicle_type(predictions[0]['class_name']) if predictions else 'unknown',
+            # Only vehicles can be the top class (never a person/animal)
+            'top_class': predictions[0] if predictions else None,
+            'vehicle_count': len(vehicle_detections),
         }
 
-detector = RealVehicleDetector()
-print('✅ Real detector loaded with YOLOv8m + conf=0.15')
-print('📊 Better detection for bicycles and motorcycles')
+    @staticmethod
+    def vehicle_type(class_name):
+        if class_name in ('Boat', 'Ship'):
+            return 'water'
+        if class_name in ('Airplane', 'Helicopter'):
+            return 'air'
+        return 'land'
+
+    def draw(self, image, detections):
+        """Draw detections on a BGR image (in place) and return it."""
+        for det in detections:
+            x1, y1, x2, y2 = det['bbox']
+            color = det['color']
+            cv2.rectangle(image, (x1, y1), (x2, y2), color, 3)
+            label = f"{det['class_name']} {det['confidence']:.0%}"
+            cv2.putText(image, label, (x1, max(15, y1 - 10)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        return image

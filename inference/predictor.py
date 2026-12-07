@@ -6,16 +6,19 @@ import sys
 from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 from utils.image_processor import ImageProcessor
-from data.dataset import VehicleDataset
 
 class Predictor:
-    def __init__(self, model, device='cpu', confidence_threshold=0.5):
+    """Classifier inference for a trained VehicleRecognitionModel.
+
+    class_names: {class_id: name} mapping used when the model was trained.
+    """
+    def __init__(self, model, device='cpu', confidence_threshold=0.5, class_names=None):
         self.model = model.to(device)
         self.device = device
         self.confidence_threshold = confidence_threshold
         self.model.eval()
         self.image_processor = ImageProcessor()
-        self.class_names = VehicleDataset.VEHICLE_CLASSES
+        self.class_names = class_names or {}
     
     def predict_image(self, image):
         if isinstance(image, str):
