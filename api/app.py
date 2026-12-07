@@ -1,5 +1,5 @@
 ﻿from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
@@ -43,6 +43,24 @@ async def predict_image(file: UploadFile = File(...)):
         return JSONResponse(result)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
+
+@app.post("/predict/image/annotated",
+          responses={200: {"content": {"image/jpeg": {}}}},
+          response_class=Response)
+async def predict_image_annotated(file: UploadFile = File(...)):
+    """Same as /predict/image, but returns the image with the vehicle boxes drawn."""
+    contents = await file.read()
+    image = cv2.imdecode(np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        return JSONResponse({"error": "Could not decode image"}, status_code=400)
+    detections = detector.detect(image)
+    detector.draw(image, detections)
+    ok, buf = cv2.imencode(".jpg", image)
+    if not ok:
+        return JSONResponse({"error": "Could not encode result"}, status_code=500)
+    return Response(content=buf.tobytes(), media_type="image/jpeg",
+                    headers={"X-Vehicle-Count": str(sum(
+                        d['class_name'] in detector.vehicle_classes for d in detections))})
 
 @app.post("/predict/video")
 async def predict_video(file: UploadFile = File(...)):

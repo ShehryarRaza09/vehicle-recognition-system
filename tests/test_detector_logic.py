@@ -33,7 +33,7 @@ def make_detector(monkeypatch):
 
         class YOLO:
             def __init__(self, path): pass
-            def __call__(self, image, conf=0.25, verbose=False):
+            def __call__(self, image, conf=0.25, verbose=False, **kwargs):
                 return [_Result([_Box(*b) for b in boxes])]
 
         fake.YOLO = YOLO
@@ -88,3 +88,16 @@ def test_predict_without_vehicles_has_no_top_class(make_detector):
 def test_non_vehicle_coco_classes_are_ignored(make_detector):
     det = make_detector([([0, 0, 50, 50], 0.9, 24)])   # 24 = backpack in COCO
     assert det.detect(IMG) == []
+
+
+def test_nested_boxes_of_same_class_are_merged():
+    from real_detector import RealVehicleDetector
+    dets = [
+        {'bbox': [100, 100, 200, 200], 'class_name': 'Bicycle', 'confidence': 0.4},
+        {'bbox': [110, 110, 150, 190], 'class_name': 'Bicycle', 'confidence': 0.3},  # inside the first
+        {'bbox': [110, 110, 150, 190], 'class_name': 'Person', 'confidence': 0.3},   # other class: kept
+        {'bbox': [300, 300, 400, 400], 'class_name': 'Bicycle', 'confidence': 0.2},  # elsewhere: kept
+    ]
+    kept = RealVehicleDetector._drop_nested(dets)
+    assert [(d['class_name'], d['confidence']) for d in kept] == [
+        ('Bicycle', 0.4), ('Person', 0.3), ('Bicycle', 0.2)]

@@ -48,7 +48,10 @@ class RealVehicleDetector:
         try:
             # Lower confidence to catch small objects.
             # Ultralytics expects numpy images in BGR order (as read by OpenCV).
-            results = self.model(image, conf=self.confidence, verbose=False)
+            # agnostic_nms: one box per object, even when the model hesitates between
+            # classes (e.g. the same vehicle as both "Car" and "Bus")
+            results = self.model(image, conf=self.confidence, iou=0.5,
+                                 agnostic_nms=True, verbose=False)
             all_detections = []
             
             for result in results:
@@ -71,6 +74,8 @@ class RealVehicleDetector:
                                 'color': color
                             })
             
+            all_detections = self._drop_nested(all_detections)
+
             # SMART FILTER: Remove ONLY People that are ON Bicycles/Motorcycles
             filtered = []
             vehicle_boxes = []
@@ -109,6 +114,32 @@ class RealVehicleDetector:
             print(f'Detection error: {e}')
             return []
     
+    @staticmethod
+    def _drop_nested(detections, ratio=0.7):
+        """Drop a box that lies mostly inside a stronger box of the same class.
+
+        NMS keeps a small box inside a big one (their IoU is low), which shows
+        up as several nested boxes on one small/far vehicle.
+        """
+        kept = []
+        for det in sorted(detections, key=lambda d: d['confidence'], reverse=True):
+            x1, y1, x2, y2 = det['bbox']
+            area = max(1, (x2 - x1) * (y2 - y1))
+            nested = False
+            for k in kept:
+                if k['class_name'] != det['class_name']:
+                    continue
+                kx1, ky1, kx2, ky2 = k['bbox']
+                ix = max(0, min(x2, kx2) - max(x1, kx1))
+                iy = max(0, min(y2, ky2) - max(y1, ky1))
+                k_area = max(1, (kx2 - kx1) * (ky2 - ky1))
+                if ix * iy >= ratio * min(area, k_area):
+                    nested = True
+                    break
+            if not nested:
+                kept.append(det)
+        return kept
+
     def predict(self, image):
         detections = self.detect(image)
         if not detections:
@@ -149,6 +180,11 @@ class RealVehicleDetector:
             color = det['color']
             cv2.rectangle(image, (x1, y1), (x2, y2), color, 3)
             label = f"{det['class_name']} {det['confidence']:.0%}"
-            cv2.putText(image, label, (x1, max(15, y1 - 10)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+            # Filled label background so the text stays readable
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+            ty = y1 - 6 if y1 - th - 10 >= 0 else y1 + th + 8
+            cv2.rectangle(image, (x1, ty - th - 6), (x1 + tw + 8, ty + 4), color, -1)
+            text_color = (0, 0, 0) if sum(color) > 380 else (255, 255, 255)
+            cv2.putText(image, label, (x1 + 4, ty), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.6, text_color, 2, cv2.LINE_AA)
         return image

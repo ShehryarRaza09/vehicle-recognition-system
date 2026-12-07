@@ -54,6 +54,7 @@ python main.py --mode api --port 8000
 | GET | `/health` | Health check |
 | GET | `/classes` | Supported vehicle classes |
 | POST | `/predict/image` | Upload an image (`file`), returns detections as JSON |
+| POST | `/predict/image/annotated` | Upload an image, returns it as JPEG with the vehicle boxes drawn (viewable in `/docs`) |
 | POST | `/predict/video` | Upload an `.mp4` (`file`), returns the annotated video |
 
 Example:
